@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function ownsUser(userId) { return signedIn() && request.auth.uid == userId; }
+
+    match /users/{userId} {
+      allow read: if ownsUser(userId);
+      allow create, update: if ownsUser(userId)
+        && request.resource.data.keys().hasOnly(['name', 'email', 'savedOpportunities', 'createdAt', 'updatedAt'])
+        && (!('name' in request.resource.data) || request.resource.data.name is string)
+        && (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email)
+        && (!('savedOpportunities' in request.resource.data) || (request.resource.data.savedOpportunities is list && request.resource.data.savedOpportunities.size() <= 100));
+      allow delete: if ownsUser(userId);
+    }
+
+    match /requests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'topic', 'message', 'kind', 'userId', 'status', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.topic is string && request.resource.data.topic.size() <= 100
+        && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 1500
+        && request.resource.data.kind in ['mentor', 'support'];
+      allow read, update, delete: if false;
+    }
+
+    // Signed-out users can submit a limited contact request. Do not store sensitive information.
+    match /publicRequests/{requestId} {
+      allow create: if !signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'topic', 'message', 'kind', 'status', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.email.size() > 3 && request.resource.data.email.size() <= 160
+        && request.resource.data.topic is string && request.resource.data.topic.size() <= 100
+        && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 1500
+        && request.resource.data.kind in ['mentor', 'support'];
+      allow read, update, delete: if false;
+    }
+  }
+}
